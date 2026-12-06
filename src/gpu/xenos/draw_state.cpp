@@ -753,6 +753,14 @@ bool GetResolveInfo(const XenosSettings& settings, const xenos::RegisterFile& re
   }
   info_out.color_edram_info = color_edram_info;
 
+  // Unsigned integer 16-bit destinations are packed by the resolve shaders as
+  // UNORM16 (x * 65535). Compensate so the stored integer is value * 2^bias.
+  u32 dest_format_u32 = static_cast<u32>(dest_format);
+  if (!is_depth && static_cast<u32>(rb_copy_dest_info.copy_dest_number) == 2 &&
+      (dest_format_u32 == 25 /* k_16_16 */ || dest_format_u32 == 26 /* k_16_16_16_16 */)) {
+    exp_bias = std::max(exp_bias - 16, -32);
+  }
+
   info_out.copy_dest_info = rb_copy_dest_info;
   info_out.copy_dest_info.copy_dest_format = static_cast<xenos::ColorFormat>(dest_format);
   info_out.copy_dest_info.copy_dest_exp_bias = exp_bias;

@@ -1728,11 +1728,41 @@ void SPIRVShaderTranslator::ProcessTextureFetchInstruction(
             }
           }
         }
+        
+                // Integer fetch (fetch constant dword 3 bit 0) of 16_16_16_16 (format 26)
+        // textures: the host texture is UNORM16, so restore the raw integer.
+        id_vector_temp_.clear();
+        id_vector_temp_.push_back(const_int_0_);
+        id_vector_temp_.push_back(
+            builder_->makeIntConstant(int((fetch_constant_word_0_index + 1) >> 2)));
+        id_vector_temp_.push_back(
+            builder_->makeIntConstant(int((fetch_constant_word_0_index + 1) & 3)));
+        spv::Id intfetch_word_1 = builder_->createLoad(
+            builder_->createAccessChain(spv::StorageClassUniform, uniform_fetch_constants_,
+                                        id_vector_temp_),
+            spv::NoPrecision);
+        spv::Id intfetch_data_format = builder_->createTriOp(
+            spv::OpBitFieldUExtract, type_uint, intfetch_word_1, const_uint_0_,
+            builder_->makeUintConstant(6));
+        spv::Id intfetch_is_integer = builder_->createBinOp(
+            spv::OpINotEqual, type_bool,
+            builder_->createTriOp(spv::OpBitFieldUExtract, type_uint, fetch_constant_word_3,
+                                  const_uint_0_, builder_->makeUintConstant(1)),
+            const_uint_0_);
+        spv::Id intfetch_is_16_16_16_16 = builder_->createBinOp(
+            spv::OpIEqual, type_bool, intfetch_data_format, builder_->makeUintConstant(26));
+        spv::Id intfetch_scale = builder_->createTriOp(
+            spv::OpSelect, type_float,
+            builder_->createBinOp(spv::OpLogicalAnd, type_bool, intfetch_is_integer,
+                                  intfetch_is_16_16_16_16),
+            builder_->makeFloatConstant(65535.0f), const_float_1);
 
         spv::Id result_exponent_bias = builder_->CreateBinBuiltinCall(
             type_float, ext_inst_glsl_std_450_, GLSLstd450Ldexp, const_float_1,
             builder_->createTriOp(spv::OpBitFieldSExtract, type_int, fetch_constant_word_3_signed,
                                   builder_->makeUintConstant(13), builder_->makeUintConstant(6)));
+            result_exponent_bias = builder_->CreateNoContractionBinOp(
+            spv::OpFMul, type_float, result_exponent_bias, intfetch_scale);
         {
           u32 result_remaining_components = used_result_nonzero_components;
           u32 result_component_index;
