@@ -410,10 +410,22 @@ u32 XamLoaderGetDvdTrayState_entry(MappedU32 out_state) {
   return kernel::X_STATUS_SUCCESS;
 }
 
+/*
 u32 XamSwapDisc_entry(u32 disc_number) {
   REX_XAM_STUB("XamSwapDisc({})", static_cast<u32>(disc_number));
   return kernel::X_STATUS_SUCCESS;
 }
+*/
+extern "C" __attribute__((weak)) void rex_app_swap_disc(uint32_t disc_number);
+
+u32 XamSwapDisc_entry(u32 disc_number) {
+  REX_XAM_STUB("XamSwapDisc({})", static_cast<u32>(disc_number));
+  if (rex_app_swap_disc) {
+    rex_app_swap_disc(static_cast<uint32_t>(disc_number));
+  }
+  return kernel::X_STATUS_SUCCESS;
+}
+
 
 }  // namespace xam
 }  // namespace rex
