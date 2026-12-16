@@ -9,6 +9,14 @@
  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
  */
 
+#include <unistd.h>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
 #include "xam/xam_state.h"
 #include <rex/kernel/object/module_object.h>
 #include <rex/kernel/title_runtime.h>
@@ -416,16 +424,59 @@ u32 XamSwapDisc_entry(u32 disc_number) {
   return kernel::X_STATUS_SUCCESS;
 }
 */
-extern "C" __attribute__((weak)) void rex_app_swap_disc(uint32_t disc_number);
+
+static void MaybeRestartOnDisc(uint32_t disc_number) {
+  namespace fs = std::filesystem;
+  if (disc_number != 1 && disc_number != 2) return;
+
+  int count = 0;
+  if (const char* c = std::getenv("REX_DISCSWAP_COUNT")) count = std::atoi(c);
+  if (count >= 3) { REXXAM_INFO("disc swap: too many restarts, giving up"); return; }
+
+  std::ifstream in("/proc/self/cmdline", std::ios::binary);
+  std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  std::vector<std::string> args;
+  for (size_t pos = 0; pos < raw.size();) {
+    size_t end = raw.find('\0', pos);
+    if (end == std::string::npos) end = raw.size();
+    args.emplace_back(raw.substr(pos, end - pos));
+    pos = end + 1;
+  }
+
+  const std::string key = "--game_data_root=";
+  bool changed = false;
+  for (auto& a : args) {
+    if (a.rfind(key, 0) != 0) continue;
+    fs::path root = fs::path(a.substr(key.size())).lexically_normal();
+    if (!root.has_filename()) root = root.parent_path();
+    fs::path target = root.parent_path() / ("disc" + std::to_string(disc_number));
+    std::error_code ec;
+    if (!fs::exists(target / "default.xex", ec)) {
+      REXXAM_INFO("disc swap: no default.xex in {}", target.string());
+      return;
+    }
+    a = key + target.string();
+    changed = true;
+  }
+  if (!changed) { REXXAM_INFO("disc swap: no --game_data_root= argument"); return; }
+
+  setenv("REX_DISCSWAP_COUNT", std::to_string(count + 1).c_str(), 1);
+  std::vector<char*> argv;
+  for (auto& a : args) argv.push_back(a.data());
+  argv.push_back(nullptr);
+
+  REXXAM_INFO("disc swap: restarting on disc {}", disc_number);
+  sync();
+  std::fflush(nullptr);
+  execv("/proc/self/exe", argv.data());
+  REXXAM_INFO("disc swap: execv failed");
+}
 
 u32 XamSwapDisc_entry(u32 disc_number) {
   REX_XAM_STUB("XamSwapDisc({})", static_cast<u32>(disc_number));
-  if (rex_app_swap_disc) {
-    rex_app_swap_disc(static_cast<uint32_t>(disc_number));
-  }
+  MaybeRestartOnDisc(static_cast<uint32_t>(disc_number));
   return kernel::X_STATUS_SUCCESS;
 }
-
 
 }  // namespace xam
 }  // namespace rex
